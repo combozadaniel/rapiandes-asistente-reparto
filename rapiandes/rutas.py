@@ -7,6 +7,8 @@ from rapiandes.contratos import Lugar, Pedido, ESCENARIO_ORIGEN, ESCENARIO_PEDID
 
 import osmnx as ox
 import networkx as nx
+from langchain.tools import tool
+import json
 
 # ================================================================
 # GRAFO DE CALLES
@@ -207,20 +209,123 @@ def mejor_orden_heuristica(pedidos: list[Pedido], distancias: list[list[float]],
     return ruta, evaluar_orden(ruta, pedidos, distancias, vehiculo, hora_inicio), evaluados
  
 # ================================================================
-if __name__ == "__main__":
-    import time
+#       VALIDACION, TOOL Y ULTIMA_RUTA
+# ================================================================
+MAX_METROS_AL_GRAFO = 300   # temporal hasta tener en_cobertura() de P2
+ULTIMA_RUTA = {}            # nodos y paradas de la ultima ruta, para el mapa (P4). No va al LLM.
 
-    paradas = armar_paradas(ESCENARIO_ORIGEN, ESCENARIO_PEDIDOS)
-    etiquetas = [e for e, _ in paradas]
+
+def validar_entrada(origen: Lugar, pedidos: list[Pedido], vehiculo: str, hora_inicio: str) -> list[str]:
+    """Devuelve la lista de datos que faltan o no son validos (vacia si todo esta bien)."""
+    faltan = []
+    if vehiculo not in CAPACIDAD_MOCHILA:
+        faltan.append("vehiculo (moto o bicicleta)")
+    try:
+        a_minutos(hora_inicio)
+    except (ValueError, AttributeError):
+        faltan.append("hora_inicio en formato HH:MM")
+    if not pedidos:
+        faltan.append("al menos un pedido")
+
+    lugares = [("origen", origen)]
+    for p in pedidos:
+        codigo = p.get("codigo") or "pedido sin codigo"
+        if p.get("tipo") not in TIEMPO_MAXIMO_MIN:
+            faltan.append(f"{codigo}: tipo (caliente, fria o helada)")
+        for campo in ("recogida", "entrega"):
+            if not p.get(campo):
+                faltan.append(f"{codigo}: lugar de {campo}")
+            else:
+                lugares.append((f"{codigo} {campo}", p[campo]))
+
+    for nombre, lugar in lugares:
+        if lugar.get("lat") is None or lugar.get("lon") is None:
+            faltan.append(f"{nombre}: coordenadas")
+            continue
+        _, metros = nodo_cercano(lugar)
+        if metros > MAX_METROS_AL_GRAFO:
+            faltan.append(f"{nombre}: fuera de la zona de cobertura ({metros:.0f} m del mapa de calles)")
+    return faltan
+
+
+def calcular_ruta(origen: Lugar, pedidos: list[Pedido], vehiculo: str, hora_inicio: str,
+                  metodo: str = "exacto") -> dict:
+    """Valida, calcula el mejor orden y guarda los nodos en ULTIMA_RUTA."""
+    faltan = validar_entrada(origen, pedidos, vehiculo, hora_inicio)
+    if faltan:
+        return {"error": "Datos incompletos o invalidos", "faltan": faltan}
+
+    paradas = armar_paradas(origen, pedidos)
     distancias, caminos = matriz_distancias(paradas)
+    buscar = mejor_orden_exacto if metodo == "exacto" else mejor_orden_heuristica
+    orden, r, _ = buscar(pedidos, distancias, vehiculo, hora_inicio)
+    if orden is None:
+        return {"error": "No existe un orden posible con esa mochila"}
 
-    for vehiculo in ("moto", "bicicleta"):
-        print(f"\n=== {vehiculo.upper()} ===")
-        for nombre, metodo in (("Exacto", mejor_orden_exacto), ("Heuristica", mejor_orden_heuristica)):
-            inicio = time.perf_counter()
-            orden, r, contador = metodo(ESCENARIO_PEDIDOS, distancias, vehiculo, "12:45")
-            ms = (time.perf_counter() - inicio) * 1000
-            evaluados = contador["evaluados"] if isinstance(contador, dict) else contador
-            print(f"{nombre:10} | {r['km']:6.2f} km | {r['minutos']:5.1f} min | "
-                  f"incumplidos {r['incumplidos']} | {evaluados:4} evaluados | {ms:5.1f} ms")
-            print(f"{'':10} | " + " -> ".join(etiquetas[p] for p in orden))
+    # Nodos de toda la ruta, uniendo los caminos de cada tramo (sin repetir el nodo de union)
+    nodos = []
+    anterior = 0
+    for parada in orden:
+        tramo = caminos[(anterior, parada)]
+        nodos += tramo if not nodos else tramo[1:]
+        anterior = parada
+    ULTIMA_RUTA.clear()
+    ULTIMA_RUTA.update(nodos=nodos, paradas=[paradas[0]] + [paradas[p] for p in orden])
+
+    n = len(pedidos)
+
+    def describir(p):
+        if p <= n:
+            return f"Recoger {pedidos[p - 1]['codigo']} en {pedidos[p - 1]['recogida']['nombre']}"
+        return f"Entregar {pedidos[p - n - 1]['codigo']} en {pedidos[p - n - 1]['entrega']['nombre']}"
+
+    advertencias = [f"{e['codigo']} llega en {e['demora']} min y su maximo es {e['limite']} min"
+                    for e in r["entregas"] if not e["cumple"]]
+    return {"orden": [describir(p) for p in orden], "km": r["km"], "minutos": r["minutos"],
+            "entregas": [{k: e[k] for k in ("codigo", "minuto", "limite", "cumple")} for e in r["entregas"]],
+            "pago_usd": r["pago_usd"], "advertencias": advertencias}
+
+
+@tool
+def calcular_ruta_reparto(origen: Lugar, pedidos: list[Pedido], vehiculo: str, hora_inicio: str) -> str:
+    """Calcula el mejor orden para recoger y entregar los pedidos de un repartidor de RapiAndes.
+    Usala SIEMPRE que el usuario pida una ruta u orden de entregas; nunca inventes distancias.
+    origen: lugar donde esta el repartidor. pedidos: lista de pedidos con recogida, entrega, tipo
+    (caliente, fria o helada) y preparacion_min. vehiculo: moto o bicicleta. hora_inicio: HH:MM.
+    Devuelve JSON con el orden de paradas, km, minutos, minuto de cada entrega, pago y advertencias,
+    o la lista de datos que faltan."""
+    return json.dumps(calcular_ruta(origen, pedidos, vehiculo, hora_inicio), ensure_ascii=False)
+
+
+def _faltantes(error) -> str:
+    """Si el LLM manda campos faltantes o con tipo incorrecto, devuelve cuales en vez de fallar."""
+    campos = sorted({".".join(str(x) for x in e["loc"]) for e in error.errors()})
+    return json.dumps({"error": "Datos incompletos o invalidos", "faltan": campos}, ensure_ascii=False)
+
+
+calcular_ruta_reparto.handle_validation_error = _faltantes
+ 
+# ================================================================
+if __name__ == "__main__":
+    import copy
+
+    base = {"origen": ESCENARIO_ORIGEN, "pedidos": copy.deepcopy(ESCENARIO_PEDIDOS),
+            "vehiculo": "moto", "hora_inicio": "12:45"}
+
+    print("1) Escenario completo:")
+    print(json.dumps(json.loads(calcular_ruta_reparto.invoke(base)), indent=2, ensure_ascii=False))
+    print(f"ULTIMA_RUTA: {len(ULTIMA_RUTA['nodos'])} nodos, {len(ULTIMA_RUTA['paradas'])} paradas")
+
+    print("\n2) Sin vehiculo:")
+    print(calcular_ruta_reparto.invoke({**base, "vehiculo": ""}))
+
+    print("\n3) Pedido sin lugar de entrega:")
+    sin_entrega = copy.deepcopy(ESCENARIO_PEDIDOS)
+    del sin_entrega[1]["entrega"]
+    print(calcular_ruta_reparto.invoke({**base, "pedidos": sin_entrega}))
+
+    print("\n4) Entrega en Cumbaya (fuera de cobertura):")
+    cumbaya = copy.deepcopy(ESCENARIO_PEDIDOS)
+    cumbaya[0]["entrega"] = {"nombre": "Cumbaya", "lat": -0.2016, "lon": -78.4340,
+                             "parroquia": None, "fuente": "geocode"}
+    print(calcular_ruta_reparto.invoke({**base, "pedidos": cumbaya}))

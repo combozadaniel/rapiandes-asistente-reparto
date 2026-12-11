@@ -49,7 +49,7 @@ class EntregaResultado(TypedDict):
 
 
 class ResultadoRuta(TypedDict):
-    orden: list[str]        # ["R1", "R3", "E1", ...]; Ri/Ei = pedido i (1..n, en el orden recibido)
+    orden: list[str]        # ["Recoger RA-2041 en Los Motes De La Cordero", "Entregar RA-2041 en ...", ...]
     km: float
     minutos: float
     entregas: list[EntregaResultado]
