@@ -51,7 +51,7 @@ def matriz_distancias(paradas: list[tuple[str, Lugar]]) -> tuple[list[list[float
     return distancias, caminos
 
 
-    # ================================================================
+# ================================================================
 #   SIMULAR UN ORDEN DE PARADAS
 # ================================================================
 PAGO_POR_PEDIDO = 1.50       # seccion 8
@@ -172,7 +172,40 @@ def mejor_orden_exacto(pedidos: list[Pedido], distancias: list[list[float]],
 
     explorar([], 0, 0.0, frozenset(), frozenset())
     return mejor["orden"], mejor["resultado"], contador
-        
+       
+# ================================================================
+#   HEURISTICA DE INSERCION MAS BARATA
+# ================================================================
+def mejor_orden_heuristica(pedidos: list[Pedido], distancias: list[list[float]],
+                           vehiculo: str, hora_inicio: str):
+    """Arma la ruta insertando en cada ronda el pedido y los huecos que dejan menos km."""
+    n = len(pedidos)
+    ruta = []
+    pendientes = list(range(1, n + 1))
+    evaluados = 0
+
+    while pendientes:
+        mejor = None
+        for i in pendientes:
+            for a in range(len(ruta) + 1):                # hueco para R_i
+                for b in range(a + 1, len(ruta) + 2):     # hueco para E_i, siempre despues de R_i
+                    candidata = ruta[:a] + [i] + ruta[a:]
+                    candidata = candidata[:b] + [n + i] + candidata[b:]
+                    r = evaluar_orden(candidata, pedidos, distancias, vehiculo, hora_inicio)
+                    evaluados += 1
+                    if not r["valido"]:
+                        continue
+                    clave = (r["incumplidos"], r["km"])
+                    if mejor is None or clave < mejor[0]:
+                        mejor = (clave, i, candidata)
+
+        if mejor is None:
+            return None, {"valido": False, "motivo": "No se pudo insertar ningun pedido"}, evaluados
+        _, i, ruta = mejor
+        pendientes.remove(i)
+
+    return ruta, evaluar_orden(ruta, pedidos, distancias, vehiculo, hora_inicio), evaluados
+ 
 # ================================================================
 if __name__ == "__main__":
     import time
@@ -182,13 +215,12 @@ if __name__ == "__main__":
     distancias, caminos = matriz_distancias(paradas)
 
     for vehiculo in ("moto", "bicicleta"):
-        inicio = time.perf_counter()
-        orden, r, contador = mejor_orden_exacto(ESCENARIO_PEDIDOS, distancias, vehiculo, "12:45")
-        ms = (time.perf_counter() - inicio) * 1000
-
-        print(f"\n=== {vehiculo.upper()} - exacto en {ms:.0f} ms ===")
-        print(f"Evaluados: {contador['evaluados']} | Ramas podadas: {contador['podados']}")
-        print("Orden: " + " -> ".join(etiquetas[p] for p in orden))
-        print({k: v for k, v in r.items() if k != "entregas"})
-        for e in r["entregas"]:
-            print("  ", e)
+        print(f"\n=== {vehiculo.upper()} ===")
+        for nombre, metodo in (("Exacto", mejor_orden_exacto), ("Heuristica", mejor_orden_heuristica)):
+            inicio = time.perf_counter()
+            orden, r, contador = metodo(ESCENARIO_PEDIDOS, distancias, vehiculo, "12:45")
+            ms = (time.perf_counter() - inicio) * 1000
+            evaluados = contador["evaluados"] if isinstance(contador, dict) else contador
+            print(f"{nombre:10} | {r['km']:6.2f} km | {r['minutos']:5.1f} min | "
+                  f"incumplidos {r['incumplidos']} | {evaluados:4} evaluados | {ms:5.1f} ms")
+            print(f"{'':10} | " + " -> ".join(etiquetas[p] for p in orden))
