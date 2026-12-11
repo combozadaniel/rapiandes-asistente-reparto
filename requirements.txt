@@ -1,0 +1,15 @@
+# P4 fija las versiones (pip freeze) cuando todo funcione
+langchain
+langchain-google-genai
+google-genai>=3.3.0
+langchain-chroma
+chromadb
+osmnx
+networkx
+scikit-learn
+folium
+pillow
+python-dotenv
+arize-phoenix
+openinference-instrumentation-langchain
+ipykernel
