@@ -129,21 +129,66 @@ def evaluar_orden(orden: list[int], pedidos: list[Pedido], distancias: list[list
             "minutos": round(t, 1), "espera": round(espera, 1),
             "incumplidos": sum(not e["cumple"] for e in entregas),
             "entregas": entregas, "pago_usd": round(pago, 2)}
+    
+ # ================================================================
+#    FUERZA BRUTA CON PODA (solucion exacta)
+# ================================================================
+def mejor_orden_exacto(pedidos: list[Pedido], distancias: list[list[float]],
+                       vehiculo: str, hora_inicio: str):
+    """Prueba todos los ordenes validos con poda. Mejor = menos incumplidos, luego menos km."""
+    n = len(pedidos)
+    capacidad = CAPACIDAD_MOCHILA[vehiculo]
+    mejor = {"orden": None, "resultado": None, "clave": (float("inf"), float("inf"))}
+    contador = {"evaluados": 0, "podados": 0}
+
+    def explorar(orden, actual, km, recogidos, entregados):
+        # Poda por km: esta rama ya es peor que la mejor solucion que cumple todo
+        if mejor["clave"][0] == 0 and km >= mejor["clave"][1]:
+            contador["podados"] += 1
+            return
+
+        # Orden completo: se evalua con todas las reglas
+        if len(orden) == 2 * n:
+            contador["evaluados"] += 1
+            r = evaluar_orden(orden, pedidos, distancias, vehiculo, hora_inicio)
+            if r["valido"]:
+                clave = (r["incumplidos"], r["km"])
+                if clave < mejor["clave"]:
+                    mejor.update(orden=list(orden), resultado=r, clave=clave)
+            return
+
+        # Siguiente parada posible (poda por precedencia y por mochila)
+        en_mochila = len(recogidos) - len(entregados)
+        for i in range(1, n + 1):
+            if i not in recogidos and en_mochila < capacidad:
+                siguiente, nuevos_r, nuevos_e = i, recogidos | {i}, entregados
+            elif i in recogidos and i not in entregados:
+                siguiente, nuevos_r, nuevos_e = n + i, recogidos, entregados | {i}
+            else:
+                continue
+            orden.append(siguiente)
+            explorar(orden, siguiente, km + distancias[actual][siguiente] / 1000, nuevos_r, nuevos_e)
+            orden.pop()
+
+    explorar([], 0, 0.0, frozenset(), frozenset())
+    return mejor["orden"], mejor["resultado"], contador
         
 # ================================================================
 if __name__ == "__main__":
+    import time
+
     paradas = armar_paradas(ESCENARIO_ORIGEN, ESCENARIO_PEDIDOS)
+    etiquetas = [e for e, _ in paradas]
     distancias, caminos = matriz_distancias(paradas)
 
-    print("1) Orden simple: R1 E1 R2 E2 R3 E3 R4 E4 R5 E5")
-    r = evaluar_orden([1, 6, 2, 7, 3, 8, 4, 9, 5, 10], ESCENARIO_PEDIDOS, distancias, "moto", "12:45")
-    print({k: v for k, v in r.items() if k != "entregas"})
-    for e in r["entregas"]:
-        print("  ", e)
+    for vehiculo in ("moto", "bicicleta"):
+        inicio = time.perf_counter()
+        orden, r, contador = mejor_orden_exacto(ESCENARIO_PEDIDOS, distancias, vehiculo, "12:45")
+        ms = (time.perf_counter() - inicio) * 1000
 
-    print("\n2) Entrega antes de recoger:")
-    print(evaluar_orden([6, 1, 2, 7, 3, 8, 4, 9, 5, 10], ESCENARIO_PEDIDOS, distancias, "moto", "12:45"))
-
-    print("\n3) Cuatro pedidos en la moto:")
-    print(evaluar_orden([1, 2, 3, 4, 6, 7, 8, 9, 5, 10], ESCENARIO_PEDIDOS, distancias, "moto", "12:45"))  
-    
+        print(f"\n=== {vehiculo.upper()} - exacto en {ms:.0f} ms ===")
+        print(f"Evaluados: {contador['evaluados']} | Ramas podadas: {contador['podados']}")
+        print("Orden: " + " -> ".join(etiquetas[p] for p in orden))
+        print({k: v for k, v in r.items() if k != "entregas"})
+        for e in r["entregas"]:
+            print("  ", e)
