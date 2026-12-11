@@ -7,7 +7,7 @@ from rapiandes.contratos import Lugar, Pedido, ESCENARIO_ORIGEN, ESCENARIO_PEDID
 
 
 import osmnx as ox
-
+import networkx as nx
 
 # ================================================================
 # GRAFO DE CALLES
@@ -34,9 +34,36 @@ def armar_paradas(origen: Lugar, pedidos: list[Pedido]) -> list[tuple[str, Lugar
     return paradas
 
 # ================================================================
+# MATRIZ DE DISTANCIAS (Dijkstra sobre el grafo dirigido)
+# ================================================================
+def matriz_distancias(paradas: list[tuple[str, Lugar]]) -> tuple[list[list[float]], dict]:
+    """Distancias en metros entre todas las paradas y los caminos de nodos para el mapa."""
+    nodos = [nodo_cercano(lugar)[0] for _, lugar in paradas]
+    n = len(nodos)
+    distancias = [[0.0] * n for _ in range(n)]
+    caminos = {}
+    for i in range(n):
+        largos, rutas = nx.single_source_dijkstra(G, nodos[i], weight="length")
+        for j in range(n):
+            if i == j:
+                continue
+            distancias[i][j] = largos.get(nodos[j], float("inf"))
+            caminos[(i, j)] = rutas.get(nodos[j], [])
+    return distancias, caminos
+
+# ================================================================
 if __name__ == "__main__":
+    import time
+
     paradas = armar_paradas(ESCENARIO_ORIGEN, ESCENARIO_PEDIDOS)
-    print(f"{len(paradas)} paradas\n")
-    for indice, (etiqueta, lugar) in enumerate(paradas):
-        nodo, metros = nodo_cercano(lugar)
-        print(f"[{indice:2}] {etiqueta:3} {lugar['nombre'][:35]:35} nodo {nodo:<11} a {metros:5.1f} m")
+    inicio = time.perf_counter()
+    distancias, caminos = matriz_distancias(paradas)
+    print(f"Matriz {len(paradas)}x{len(paradas)} en {(time.perf_counter() - inicio) * 1000:.0f} ms\n")
+
+    etiquetas = [e for e, _ in paradas]
+    print("km     " + " ".join(f"{e:>5}" for e in etiquetas))
+    for e, fila in zip(etiquetas, distancias):
+        print(f"{e:>5}  " + " ".join(f"{m / 1000:5.2f}" for m in fila))
+
+    print(f"\nO -> R1: {distancias[0][1] / 1000:.2f} km | R1 -> O: {distancias[1][0] / 1000:.2f} km")
+        
