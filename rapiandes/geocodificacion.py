@@ -10,7 +10,7 @@ import unicodedata
 import osmnx as ox
 from langchain.tools import tool
 
-from rapiandes.config import DATOS_MAPA, RAIZ
+from rapiandes.config import RAIZ
 from rapiandes.contratos import Lugar, PARROQUIAS_COBERTURA
 
 # osmnx, por defecto, guarda su propia cache de respuestas en ./cache; esa carpeta
@@ -19,11 +19,10 @@ ox.settings.use_cache = False
 
 # ---------------- Rutas y constantes ----------------
 RUTA_CACHE = RAIZ / "cache" / "geocode.json"
-RUTA_GRAFO = DATOS_MAPA / "grafo_rapiandes_drive.graphml"
 MAX_METROS_AL_GRAFO = 300   # mismo umbral que usa rutas.py para validar cobertura
 MAX_METROS_INTERSECCION = 150   # dos calles sin nodo comun (rotondas) se aceptan si estan cerca
 
-# El grafo se carga una sola vez, cuando se necesita (tarda unos segundos)
+# El grafo se toma una sola vez, cuando se necesita
 _grafo = None
 _indice_calles = None
 
@@ -32,11 +31,16 @@ _indice_calles = None
 # GRAFO
 # ================================================================
 def grafo():
-    """Carga el grafo de calles la primera vez y despues lo reutiliza."""
+    """Devuelve el grafo de calles que ya carga rutas.py: uno solo en memoria.
+
+    El import va dentro de la funcion a proposito: si rutas.py importa
+    en_cobertura() desde este modulo, un import en la cabecera haria un ciclo.
+    """
     global _grafo
     if _grafo is None:
-        _grafo = ox.load_graphml(RUTA_GRAFO)
-        print(f"Grafo cargado: {len(_grafo.nodes)} nodos, {len(_grafo.edges)} tramos")
+        from rapiandes.rutas import G
+        _grafo = G
+        print(f"Grafo reutilizado de rutas.py: {len(_grafo.nodes)} nodos, {len(_grafo.edges)} tramos")
     return _grafo
 
 

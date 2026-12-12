@@ -219,7 +219,7 @@ def buscar_restaurante(texto: str, top_k: int = TOP_K_POR_DEFECTO) -> dict:
 # ================================================================
 # TOOL PARA EL ORQUESTADOR
 # ================================================================
-@tool("buscar_restaurante_reparto")
+@tool("buscar_restaurante")
 def buscar_restaurante_reparto(texto: str) -> str:
     """Busca el restaurante donde el repartidor debe recoger un pedido, por su nombre.
     Devuelve JSON con estado "ok" (y el lugar), "ambiguo" (y las opciones para preguntar
