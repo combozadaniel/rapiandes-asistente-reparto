@@ -216,3 +216,37 @@ Medimos cuántos tokens tendrían los datos del proyecto si se enviaran completo
 - **Phoenix usa el puerto 6006:** si hay otra sesión abierta (por ejemplo otro notebook), no arranca y el sistema sigue sin trazas.
 - **El historial se reenvía completo en cada llamada,** por lo que el costo de una conversación crece con cada turno.
 - **El fondo del mapa depende de internet** (Esri); la línea y las paradas se dibujan igual sin conexión.
+
+### Temperatura, modelo y costo (Clase 2)
+
+Resultados de `experimentos/modelo_costo.ipynb`.
+
+**Por qué `temperature=0`.** Repetimos 5 veces el mismo mensaje con cada temperatura:
+
+| Temperatura | Respuestas distintas (de 5) |
+|---|---|
+| 0 | 1 |
+| 1 | 3 |
+
+Con temperatura 0 las cinco respuestas fueron idénticas; con 1 cambiaron la redacción. El asistente calcula rutas, cita normativa y registra datos, así que necesita respuestas repetibles y verificables, no creativas. Son solo 5 repeticiones de un mismo mensaje, por lo que muestra la tendencia y no prueba determinismo total.
+
+**Por qué `gemini-3.1-flash-lite`.** Lo fijan los lineamientos y es el más barato de la comparación. Precios por millón de tokens según la documentación de Google AI (diciembre de 2026): entrada USD 0,25 y salida USD 1,50 (la salida incluye los tokens de razonamiento). Soporta llamadas a tools y tiene un contexto de aproximadamente 1 millón de tokens. Un modelo más grande no aporta nada, porque los cálculos los hacen las tools.
+
+**Costo por conversación.** Una conversación de 4 turnos en un mismo hilo (escenario de 5 pedidos y tres preguntas de control), con los tokens medidos en `usage_metadata`:
+
+| Turno | Llamadas al modelo | Entrada | Salida | Costo USD |
+|---|---|---|---|---|
+| Escenario completo (5 pedidos) | 4 | 15.079 | 1.616 | 0,006194 |
+| Pregunta de normativa | 2 | 10.536 | 66 | 0,002733 |
+| Lugar ambiguo | 2 | 10.957 | 89 | 0,002873 |
+| Fuera de cobertura | 2 | 11.477 | 57 | 0,002955 |
+| **Total** | **10** | **48.049** | **1.828** | **0,014754** |
+
+| Modelo | Costo de la misma conversación | Veces el nuestro |
+|---|---|---|
+| gemini-3.1-flash-lite (el que usamos) | USD 0,014754 | 1,0x |
+| gemini-3.5-flash-lite | USD 0,018985 | 1,3x |
+| gemini-3-flash | USD 0,029509 | 2,0x |
+
+- **Una conversación como esta cuesta unos 1,5 centavos.** A esa tarifa, 1.000 conversaciones costarían unos USD 14,75. Con la clave gratuita de Google AI Studio no se cobra, pero tiene límites de uso.
+- **El costo crece con cada turno** porque el historial se reenvía completo en cada llamada: las tres preguntas cortas de control suman el 58 % del costo total, aunque casi no generan salida.
