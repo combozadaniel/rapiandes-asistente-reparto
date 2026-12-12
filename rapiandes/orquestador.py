@@ -11,13 +11,16 @@ from langgraph.checkpoint.memory import InMemorySaver
 from rapiandes import mapa
 from rapiandes.config import SALIDAS, llm
 from rapiandes.rutas import calcular_ruta_reparto
-from rapiandes.tools_prueba import (
-    buscar_restaurante,
-    consultar_normativa,
-    leer_comanda,
-    registrar_ruta,
-    ubicar_direccion,
-)
+from rapiandes.geocodificacion import ubicar_direccion
+from rapiandes.lugares import buscar_restaurante_reparto as buscar_restaurante
+from rapiandes.tools_prueba import consultar_normativa, leer_comanda, registrar_ruta
+
+buscar_restaurante.name = "buscar_restaurante"
+
+try:
+    buscar_restaurante.invoke({"texto": "Pizza Planet"})
+except Exception:
+    pass
 
 
 @tool
@@ -63,25 +66,28 @@ Responde en espanol, claro y breve.
 # RESTRICCIONES
 - La ruta SIEMPRE la calcula calcular_ruta_reparto. Nunca inventes distancias, tiempos ni pagos.
 - Las reglas, tarifas y protocolos salen SOLO de consultar_normativa. Si la tool dice que no tiene la informacion, responde solo que no tienes esa informacion en la normativa, sin sugerir otras fuentes ni inventar.
-- Si falta un dato (vehiculo, hora de inicio, punto de partida, nombre del repartidor, direccion), pidelo. Nunca lo inventes.
+- Si falta un dato para calcular la ruta (vehiculo, hora de inicio, punto de partida, direccion), pidelo. Nunca lo inventes.
+- El nombre del repartidor solo se pide cuando va a registrar la ruta con registrar_ruta, nunca antes de calcularla.
 - Si buscar_restaurante devuelve 'ambiguo', muestra las opciones y pregunta cual es antes de seguir.
-- Si ubicar_direccion devuelve 'fuera_de_cobertura', informa que ese pedido no se puede atender.
+- Si ubicar_direccion devuelve en_cobertura en false, informa el motivo y que ese pedido no se puede atender. No lo incluyas en la ruta.
 - Deduce el tipo cuando no se dice: pizza y platos calientes = caliente; ceviche = fria; helado o postre helado = helada.
 - Si no se indica el tiempo de preparacion, usa preparacion_min = 0 y avisalo.
 - Para calcular_ruta_reparto copia los Lugar exactamente como los devolvieron las tools de lugares.
 - No muestres listas de nodos ni coordenadas al usuario.
 
 # EJEMPLO (Few Shot)
-Mensaje del repartidor: "Recoge en Pizza Planet y entrega en Av. 6 de Diciembre y Av. Eloy Alfaro, pedido RA-2042"
-Pedido que debes construir (JSON):
-{"codigo": "RA-2042",
- "recogida": {"nombre": "Pizza Planet", "lat": -0.207944, "lon": -78.491485, "parroquia": "Mariscal Sucre", "fuente": "ficha"},
- "entrega": {"nombre": "Av. 6 de Diciembre y Av. Eloy Alfaro", "lat": -0.1868714, "lon": -78.479608, "parroquia": null, "fuente": "interseccion"},
- "tipo": "caliente", "preparacion_min": 0}
-Respuesta al usuario: "Deduje que el pedido es caliente (pizza) y que ya estaba listo (preparacion 0 min)."
+Los valores entre < > son marcadores: los datos reales SIEMPRE salen de las tools, nunca los copies de este ejemplo.
 
-Mensaje del repartidor: "RA-2045: ceviche en Los Ceviches De La 10, entrega en Av. Orellana y Av. 12 de Octubre"
-Pedido: mismo formato, con "tipo": "fria" y "preparacion_min": 0.
+Mensaje del repartidor: "Recoge en Burger House y entrega en Av. Naciones Unidas y Av. Amazonas, pedido RA-3001"
+Pedido que debes construir (JSON):
+{"codigo": "RA-3001",
+ "recogida": <Lugar que devuelve buscar_restaurante>,
+ "entrega": <Lugar que devuelve ubicar_direccion>,
+ "tipo": "caliente", "preparacion_min": 0}
+Respuesta al usuario: "Deduje que el pedido es caliente (hamburguesa) y que ya estaba listo (preparacion 0 min)."
+
+Mensaje del repartidor: "RA-3002: helado en Heladeria Sol, entrega en Av. Eloy Alfaro y Av. Shyris"
+Pedido: mismo formato, con "tipo": "helada" y "preparacion_min": 0.
 """.strip()
 
 agente = create_agent(
