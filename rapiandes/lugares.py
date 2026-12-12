@@ -4,9 +4,12 @@ Chroma de las 120 fichas, normalizacion, desambiguacion y @tool buscar_restauran
 """
 import json
 import re
+import threading
 import time
 import unicodedata
 
+import chromadb
+from chromadb.config import Settings
 from langchain.tools import tool
 from langchain_chroma import Chroma
 
@@ -78,6 +81,28 @@ def normalizar(nombre: str) -> str:
 # ================================================================
 # CHROMA
 # ================================================================
+# Un solo cliente y un solo vectorstore para todo el proceso. Sin esto, cuando el
+# orquestador lanza varias busquedas en paralelo, cada hilo abre su propio cliente
+# sobre la misma carpeta y Chroma falla con "Could not connect to tenant default_tenant".
+_cliente = None
+_coleccion = None
+_cerrojo = threading.RLock()   # RLock: coleccion() llama a cliente_chroma() y los dos lo toman
+
+
+def cliente_chroma():
+    """Devuelve el cliente de Chroma del proceso, creandolo la primera vez."""
+    global _cliente
+    if _cliente is None:
+        with _cerrojo:
+            if _cliente is None:
+                CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+                _cliente = chromadb.PersistentClient(
+                    path=str(CHROMA_DIR),
+                    settings=Settings(anonymized_telemetry=False),
+                )
+    return _cliente
+
+
 def coleccion():
     """Abre la coleccion de fichas (creandola la primera vez) con metrica coseno.
     Se abre una sola vez por proceso y despues se reutiliza."""
@@ -85,23 +110,23 @@ def coleccion():
     if _coleccion is not None:
         return _coleccion
 
-    CHROMA_DIR.mkdir(parents=True, exist_ok=True)
-    vectorstore = Chroma(
-        collection_name=COLECCION,
-        embedding_function=embeddings,
-        persist_directory=str(CHROMA_DIR),
-        collection_metadata={"hnsw:space": "cosine"},
-    )
-    indexar(vectorstore)   # solo agrega las fichas que todavia falten
-    _coleccion = vectorstore
+    cliente = cliente_chroma()
+    with _cerrojo:
+        if _coleccion is None:
+            vectorstore = Chroma(
+                collection_name=COLECCION,
+                embedding_function=embeddings,
+                client=cliente,
+                collection_metadata={"hnsw:space": "cosine"},
+            )
+            indexar(vectorstore)   # solo agrega las fichas que todavia falten
+            _coleccion = vectorstore
     return _coleccion
 
 
 MAX_INTENTOS = 3
 PAUSA_ENTRE_LOTES = 8        # segundos entre lotes (limite del nivel gratuito: 100 pedidos/min)
 PAUSA_TRAS_ERROR = 30        # espera si la API responde 429
-
-_coleccion = None
 
 
 def indexar(vectorstore):

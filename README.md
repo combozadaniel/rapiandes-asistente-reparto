@@ -84,6 +84,12 @@ Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección
 2. **Qué se embebe y qué va en metadata.** El texto que se vectoriza es nombre, tipo, categoría, parroquia y dirección. `LATITUD`, `LONGITUD`, `ID`, `Parroquia` y `direccion` van en la **metadata**, no en el texto (las coordenadas no aportan significado y ensucian el embedding).
 3. **Colección `lugares`** en Chroma, persistida en `.chroma/`, con `collection_metadata={"hnsw:space": "cosine"}`. La primera vez se indexan las 120 fichas de a 10, con una pausa de medio segundo para no pasar el límite del nivel gratuito de la API; las siguientes corridas solo abren la colección.
 
+### Chroma con búsquedas en paralelo
+
+El cliente se crea **una sola vez** (`lugares.cliente_chroma()`) y el vectorstore también, con un candado (`threading.RLock`). Si cada llamada construye su propio `Chroma(persist_directory=...)`, chromadb abre varios clientes sobre la misma carpeta y, cuando el orquestador lanza varias búsquedas a la vez, falla con `Could not connect to tenant default_tenant`.
+
+Si otro módulo usa `.chroma/`, tiene que pasar el mismo cliente (`Chroma(client=lugares.cliente_chroma(), ...)`) o mover el helper a `config.py`. Probado con 10 búsquedas en 8 hilos: un solo cliente, un solo vectorstore, sin errores.
+
 ### Normalización y desambiguación
 
 Los nombres del catastro no están escritos igual entre sí. `normalizar()` pasa a minúsculas y quita tildes, apóstrofos y signos:
