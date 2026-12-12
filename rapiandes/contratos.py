@@ -49,7 +49,7 @@ class EntregaResultado(TypedDict):
 
 
 class ResultadoRuta(TypedDict):
-    orden: list[str]        # ["Recoger RA-2041 en Los Motes De La Cordero", "Entregar RA-2041 en ...", ...]
+    orden: list[str]        # ["R1: Recoger RA-2041 en Los Motes De La Cordero", "E1: Entregar RA-2041 en ...", ...]
     km: float
     minutos: float
     entregas: list[EntregaResultado]
