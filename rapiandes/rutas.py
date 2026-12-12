@@ -276,8 +276,8 @@ def calcular_ruta(origen: Lugar, pedidos: list[Pedido], vehiculo: str, hora_inic
 
     def describir(p):
         if p <= n:
-            return f"Recoger {pedidos[p - 1]['codigo']} en {pedidos[p - 1]['recogida']['nombre']}"
-        return f"Entregar {pedidos[p - n - 1]['codigo']} en {pedidos[p - n - 1]['entrega']['nombre']}"
+            return f"R{p}: Recoger {pedidos[p - 1]['codigo']} en {pedidos[p - 1]['recogida']['nombre']}"
+        return f"E{p - n}: Entregar {pedidos[p - n - 1]['codigo']} en {pedidos[p - n - 1]['entrega']['nombre']}"
 
     advertencias = [f"{e['codigo']} llega en {e['demora']} min y su maximo es {e['limite']} min"
                     for e in r["entregas"] if not e["cumple"]]
