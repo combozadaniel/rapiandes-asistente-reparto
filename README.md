@@ -69,3 +69,86 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 - La fuerza bruta crece explosivamente: con más de unos 7 pedidos dejaría de ser práctica y habría que usar la heurística.
 - No se modelan dos reglas del Manual del Repartidor: la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, ni la separación de comidas calientes y postres helados en la mochila.
 - Con lluvia fuerte la plataforma puede reducir la mochila a 2 pedidos (Manual): la tool usa la capacidad normal; en ese caso se puede calcular como bicicleta o agregar un parámetro de capacidad.
+
+## Agente de Lugares y Direcciones — `buscar_restaurante` y `ubicar_direccion` (P2)
+
+Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección) en un `Lugar` con coordenadas del mapa. **El LLM nunca inventa coordenadas**: o salen de una ficha, del geocodificador o de la caché.
+
+- **Entrada:** `buscar_restaurante(texto, top_k=3)` y `ubicar_direccion(direccion)`.
+- **Salida (JSON):** estado `ok` / `ambiguo` / `no_encontrado` con el `Lugar` (o las opciones), y para direcciones si está dentro de la cobertura.
+- **Código:** `rapiandes/lugares.py` y `rapiandes/geocodificacion.py` · pruebas: `python -m rapiandes.lugares` y `python -m rapiandes.geocodificacion`
+
+### Cómo funciona: fichas y Chroma
+
+1. **Chunking: una ficha = un chunk.** Las 120 fichas del paquete vienen separadas por `---`; la cabecera del archivo se descarta. Se respeta la estructura del documento, igual que en el taller de RAG con un artículo por chunk: cortar por tamaño partiría una ficha por la mitad y mezclaría dos restaurantes en un mismo vector. Ver `rapiandes/lugares.leer_fichas()`.
+2. **Qué se embebe y qué va en metadata.** El texto que se vectoriza es nombre, tipo, categoría, parroquia y dirección. `LATITUD`, `LONGITUD`, `ID`, `Parroquia` y `direccion` van en la **metadata**, no en el texto (las coordenadas no aportan significado y ensucian el embedding).
+3. **Colección `lugares`** en Chroma, persistida en `.chroma/`, con `collection_metadata={"hnsw:space": "cosine"}`. La primera vez se indexan las 120 fichas de a 10, con una pausa de medio segundo para no pasar el límite del nivel gratuito de la API; las siguientes corridas solo abren la colección.
+
+### Normalización y desambiguación
+
+Los nombres del catastro no están escritos igual entre sí. `normalizar()` pasa a minúsculas y quita tildes, apóstrofos y signos:
+
+| Texto en la ficha | Normalizado |
+|---|---|
+| `Mc Donald´S` (RES-013) | `mc donalds` |
+| `Mc Donald'S` (RES-020) | `mc donalds` |
+| `Mc Donalds` (RES-063) | `mc donalds` |
+| `Domino´S Pizza` | `dominos pizza` |
+
+Con eso, las tres sucursales de McDonald's quedan con el mismo nombre y la búsqueda devuelve `estado: "ambiguo"` con las opciones para que el asistente pregunte **cuál** (cada opción lleva parroquia y dirección). `top_k` se pide siempre con un mínimo de 2 porque la desambiguación compara el primero con el segundo: si la diferencia de similitud es menor o igual a **0.03**, o si los dos nombres normalizados son iguales, se pregunta.
+
+### Los dos valores de `top_k`
+
+`top_k = 3` es el valor del módulo. En `experimentos/top_k.ipynb` se lanza el mismo conjunto de consultas con **1, 3 y 8** y se mide en qué posición aparece el restaurante esperado y cuántos resultados irrelevantes entran. Resultado: con 1 se pierde la alternativa para preguntar; con 8 entra ruido de otras parroquias y otros tipos de comida. **3 alcanza para desambiguar sin inflar el contexto.**
+
+### Fallo semántico y cómo se mitigó
+
+El embedding compara el significado completo de la ficha, no el nombre carácter por carácter. `Pizza Planet` (RES-031, Mariscal Sucre) y `Sports Planet` (RES-003, Rumipamba) comparten la palabra *Planet* y el resto del texto es muy parecido, así que quedan a distancia mínima y el primero puede ganar en una búsqueda del otro. Detalle medido en `experimentos/fallo_semantico.ipynb`.
+
+**Mitigación (dos capas):**
+
+1. **Comparación de nombres normalizados sobre los resultados:** si el texto del usuario contiene el nombre completo de una ficha, esa gana aunque el vector no la haya puesto primera.
+2. **Desambiguación por empate:** si no hay nombre completo pero los dos primeros están empatados, el asistente pregunta en vez de elegir.
+
+Además, la consulta vaga (`"un lugar para comer algo rico"`) reproduce el otro límite de los embeddings: puntajes mediocres y parecidos entre sí, porque el embedding es tan bueno como el texto que lo origina.
+
+### Geocodificación y cobertura
+
+`geocodificar(direccion)` resuelve en tres pasos: **caché → Nominatim → intersección en el grafo**.
+
+1. `cache/geocode.json` (sí se sube) guarda cada dirección ya resuelta, con la dirección normalizada como llave. Así la demo funciona sin internet y el resultado es siempre el mismo.
+2. `ox.geocode("<dirección>, Quito, Ecuador")` es el respaldo normal, pero falla con intersecciones del tipo "Av. A y Av. B" y tiene límite de peticiones.
+3. **Respaldo propio:** se separan las dos calles por " y ", se buscan sus nodos en las aristas del grafo por nombre (sin tildes) y se toma el nodo donde se cruzan. Si hay varios cruces, el más cercano al centro de todos. `fuente: "interseccion"`.
+
+`en_cobertura(lugar)` devuelve `(True/False, motivo)`:
+
+- **Fichas:** manda el campo `Parroquia`; dentro de las cuatro parroquias de la política (Mariscal Sucre, Iñaquito, Belisario Quevedo, Rumipamba).
+- **Direcciones:** la dirección entra solo si está a **300 m o menos** del mapa de calles (`MAX_METROS_AL_GRAFO`, el mismo umbral que usa `rutas.py`). **Cumbayá queda fuera** (~2 250 m).
+
+#### Dónde falla `ox.geocode` (medido)
+
+Nominatim resolvió `Plaza Foch, Quito` sin problema, pero **falló en las cinco intersecciones del escenario**: `Av. Amazonas y Av. Colón`, `Av. 6 de Diciembre y Av. Eloy Alfaro`, `Av. República de El Salvador y Portugal`, `Av. Shyris y Naciones Unidas` y `Av. Orellana y Av. 12 de Octubre` (todas devolvieron `InsufficientResponseError`). Por eso el respaldo por grafo no es opcional: con él las cinco se resuelven y quedan a **5–14 m** de las coordenadas que usa `rutas.py`. La caché guarda esas cinco para que la demo no vuelva a depender de internet.
+
+### Sistema de control
+
+Las dos tools devuelven texto, nunca excepciones:
+
+| Caso | Respuesta |
+|---|---|
+| "Recoge en el Mc Donald's" | `estado: "ambiguo"` con las 3 sucursales (parroquia y dirección) |
+| Entrega en Cumbayá | `en_cobertura: false`, `motivo: "…2250 m del mapa de calles…"` |
+| Restaurante que no existe | `estado: "no_encontrado"`
+| Dirección que no se puede ubicar | `{"error": "No se pudo ubicar la direccion", "falta": [...]}` |
+
+### Limitaciones conocidas
+
+- **Cobertura por distancia, no por polígono.** El paquete no trae polígonos de parroquias: para direcciones se usa la cercanía al grafo (300 m). Una dirección puede estar dentro de una parroquia cubierta y aun así quedar lejos del grafo (o al revés).
+- **`ox.geocode` falla con intersecciones** y con direcciones del catastro sin numeración normalizada; de ahí el respaldo por grafo. Las direcciones donde falla quedan anotadas en el notebook de top_k.
+- **Las tres McDonald's son locales distintos**, no un error de datos: el catastro las registra por separado y por eso hay que preguntar a cuál va el repartidor.
+- **La caché es estática:** si cambia una dirección, hay que borrar su entrada de `cache/geocode.json` para que se vuelva a resolver.
+
+### Coordinación con P1
+
+- `en_cobertura(lugar)` devuelve `(bool, motivo)`. Hoy `rutas.py` valida con su propio `MAX_METROS_AL_GRAFO = 300`; cuando P1 la integre, puede reemplazar esa validación por esta función sin cambiar el contrato `Lugar`.
+- Los `Lugar` de fichas llevan `parroquia`; los de dirección la llevan en `None` y `fuente: "geocode"` o `"interseccion"`.
+- Las opciones de una búsqueda ambigua llevan un campo extra `direccion` (fuera del contrato `Lugar`) solo para que el asistente pueda preguntar cuál. `rutas.py` no lo usa.

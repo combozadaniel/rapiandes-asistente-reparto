@@ -1,0 +1,86 @@
+{
+  "6 de diciembre y eloy alfaro": {
+    "fuente": "interseccion",
+    "lat": -0.1868714,
+    "lon": -78.479608,
+    "nombre": "Av. 6 de Diciembre y Av. Eloy Alfaro",
+    "parroquia": null
+  },
+  "amazonas y colon": {
+    "fuente": "interseccion",
+    "lat": -0.2002464,
+    "lon": -78.4909987,
+    "nombre": "Av. Amazonas y Av. Colon",
+    "parroquia": null
+  },
+  "crepes waffles": {
+    "fuente": "ficha",
+    "lat": -0.197866,
+    "lon": -78.488435,
+    "nombre": "Crepes & Waffles",
+    "parroquia": "Mariscal Sucre"
+  },
+  "cumbaya": {
+    "fuente": "geocode",
+    "lat": -0.2011693,
+    "lon": -78.4293647,
+    "nombre": "Cumbayá",
+    "parroquia": null
+  },
+  "el hornero": {
+    "fuente": "ficha",
+    "lat": -0.202216,
+    "lon": -78.494401,
+    "nombre": "El Hornero",
+    "parroquia": "Mariscal Sucre"
+  },
+  "los ceviches de la 10": {
+    "fuente": "ficha",
+    "lat": -0.204025,
+    "lon": -78.498139,
+    "nombre": "Los Ceviches De La 10",
+    "parroquia": "Mariscal Sucre"
+  },
+  "los motes de la cordero": {
+    "fuente": "ficha",
+    "lat": -0.200654,
+    "lon": -78.492491,
+    "nombre": "Los Motes De La Cordero",
+    "parroquia": "Mariscal Sucre"
+  },
+  "orellana y 12 de octubre": {
+    "fuente": "interseccion",
+    "lat": -0.202348,
+    "lon": -78.4811752,
+    "nombre": "Av. Orellana y Av. 12 de Octubre",
+    "parroquia": null
+  },
+  "pizza planet": {
+    "fuente": "ficha",
+    "lat": -0.207944,
+    "lon": -78.491485,
+    "nombre": "Pizza Planet",
+    "parroquia": "Mariscal Sucre"
+  },
+  "plaza foch reina victoria y mariscal foch": {
+    "fuente": "interseccion",
+    "lat": -0.2028979,
+    "lon": -78.4910542,
+    "nombre": "Plaza Foch (Reina Victoria y Mariscal Foch)",
+    "parroquia": null
+  },
+  "republica de el salvador y portugal": {
+    "fuente": "interseccion",
+    "lat": -0.1817404,
+    "lon": -78.4802095,
+    "nombre": "Av. Republica de El Salvador y Portugal",
+    "parroquia": null
+  },
+  "shyris y naciones unidas": {
+    "fuente": "interseccion",
+    "lat": -0.1768358,
+    "lon": -78.4809463,
+    "nombre": "Av. Shyris y Naciones Unidas",
+    "parroquia": null
+  }
+}
