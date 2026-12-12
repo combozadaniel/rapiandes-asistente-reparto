@@ -70,12 +70,12 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 - No se modelan dos reglas del Manual del Repartidor: la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, ni la separación de comidas calientes y postres helados en la mochila.
 - Con lluvia fuerte la plataforma puede reducir la mochila a 2 pedidos (Manual): la tool usa la capacidad normal; en ese caso se puede calcular como bicicleta o agregar un parámetro de capacidad.
 
-## Agente de Lugares y Direcciones — `buscar_restaurante` y `ubicar_direccion` (P2)
+## Agente de Lugares y Direcciones — `buscar_restaurante_reparto` y `ubicar_direccion` (P2)
 
 Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección) en un `Lugar` con coordenadas del mapa. **El LLM nunca inventa coordenadas**: o salen de una ficha, del geocodificador o de la caché.
 
-- **Entrada:** `buscar_restaurante(texto, top_k=3)` y `ubicar_direccion(direccion)`.
-- **Salida (JSON):** estado `ok` / `ambiguo` / `no_encontrado` con el `Lugar` (o las opciones), y para direcciones si está dentro de la cobertura.
+- **Tools para el orquestador:** `buscar_restaurante_reparto(texto)` y `ubicar_direccion(direccion)` (las dos devuelven texto JSON, nunca lanzan excepción).
+- **Funciones del módulo:** `buscar_restaurante(texto, top_k=3)` y `geocodificar(direccion)` + `en_cobertura(lugar)`, usadas por las tools y por los notebooks.
 - **Código:** `rapiandes/lugares.py` y `rapiandes/geocodificacion.py` · pruebas: `python -m rapiandes.lugares` y `python -m rapiandes.geocodificacion`
 
 ### Cómo funciona: fichas y Chroma

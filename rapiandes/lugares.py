@@ -219,8 +219,8 @@ def buscar_restaurante(texto: str, top_k: int = TOP_K_POR_DEFECTO) -> dict:
 # ================================================================
 # TOOL PARA EL ORQUESTADOR
 # ================================================================
-@tool("buscar_restaurante")
-def buscar_restaurante_tool(texto: str) -> str:
+@tool("buscar_restaurante_reparto")
+def buscar_restaurante_reparto(texto: str) -> str:
     """Busca el restaurante donde el repartidor debe recoger un pedido, por su nombre.
     Devuelve JSON con estado "ok" (y el lugar), "ambiguo" (y las opciones para preguntar
     cual es) o "no_encontrado". Nunca falla: si no lo encuentra, lo dice."""
@@ -256,5 +256,5 @@ if __name__ == "__main__":
     print("\n4) No encontrado:")
     print("  " + json.dumps(buscar_restaurante("Farmacia San Rafael"), ensure_ascii=False))
 
-    print("\n5) Tool buscar_restaurante:")
-    print("  " + buscar_restaurante_tool.invoke({"texto": "El Hornero"}))
+    print("\n5) Tool buscar_restaurante_reparto:")
+    print("  " + buscar_restaurante_reparto.invoke({"texto": "El Hornero"}))
