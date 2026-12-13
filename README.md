@@ -1,6 +1,101 @@
 # rapiandes-asistente-reparto
 Asistente de reparto con agentes LangChain + Gemini para RapiAndes (Proyecto Final Semillero IA 2026)
 
+## Integrantes
+
+| Integrante | Rol | Módulos |
+|---|---|---|
+| Daniel Enrique Comboza Morales (P1, líder) | Rutas y contratos | `rutas.py`, `contratos.py` |
+| Luis Gonzalo Damian Pibaque (P2) | Lugares y direcciones | `lugares.py`, `geocodificacion.py` |
+| Jonathan Vaccaro Acosta (P3) | Normativa, comanda y registro | `normativa.py`, `multimodal.py`, `registro.py` |
+| Gad Michel Vera Velasquez (P4) | Orquestador e integración | `orquestador.py`, `mapa.py`, `observabilidad.py`, `config.py` |
+
+## Instalación
+
+Requisitos: Python 3.12 o superior (probado con 3.12 y 3.14) y una clave de Google AI Studio (https://aistudio.google.com/apikey).
+
+1. Clonar el repositorio:
+
+```bash
+git clone https://github.com/combozadaniel/rapiandes-asistente-reparto.git
+cd rapiandes-asistente-reparto
+```
+
+2. Crear y activar el entorno virtual:
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows (PowerShell)
+source .venv/bin/activate       # Mac / Linux
+```
+
+3. Instalar las dependencias:
+
+```bash
+pip install -r requirements.txt
+```
+
+4. Crear el archivo `.env` en la raíz del proyecto, a partir de `.env.example`, y poner la clave:
+
+```text
+GOOGLE_API_KEY=tu_clave_aqui
+```
+
+La clave va solo en `.env`, que no se sube al repositorio (está en `.gitignore`). Con la clave gratuita hay límites de uso por minuto: si la API responde con un error de cuota, espera unos segundos y repite.
+
+### Cómo ejecutarlo
+
+- **Chat por consola:** `python -m rapiandes.orquestador` (escribe `salir` para terminar).
+- **Demo completa:** abrir `demo.ipynb` con el kernel del `.venv` y ejecutar todo. Muestra el escenario de 5 pedidos con su mapa y los 5 casos de control.
+- **Mapa generado:** `salidas/mapa_ruta.html`.
+- **Observabilidad:** al arrancar, Phoenix queda en http://localhost:6006 (proyecto `rapiandes`). Usa los puertos 6006 y 4317, así que solo puede haber una sesión abierta a la vez.
+- **Pruebas por módulo:** cada módulo tiene un bloque de prueba, por ejemplo `python -m rapiandes.rutas`.
+
+## Arquitectura
+
+Un solo paquete de Python (`rapiandes/`) con un módulo por agente. El orquestador es el único punto de entrada: recibe el mensaje del repartidor, decide qué tool llamar y redacta la respuesta. Los cálculos y las búsquedas no los hace el modelo, sino las tools.
+
+```mermaid
+flowchart TD
+    U["Repartidor"] --> O["Orquestador: agente con memoria (gemini-3.1-flash-lite)"]
+    O --> L["buscar_restaurante y ubicar_direccion (P2)"]
+    O --> R["calcular_ruta_reparto (P1)"]
+    O --> M["generar_mapa_ruta (P4)"]
+    O --> N["consultar_normativa (P3)"]
+    O --> C["leer_comanda (P3)"]
+    O --> G["registrar_ruta (P3)"]
+    L --> CL[("Chroma: 120 fichas")]
+    L --> GR["Grafo de calles (OSM)"]
+    R --> GR
+    M --> F["folium: mapa HTML"]
+    N --> CN[("Chroma: normativa")]
+    C --> V["Gemini con visión"]
+    G --> T["salidas/registro_rutas.txt"]
+    O -.-> P["Phoenix: trazas"]
+```
+
+**Flujo del escenario completo:**
+
+1. El repartidor escribe sus pedidos (o manda una comanda).
+2. El orquestador ubica cada restaurante (`buscar_restaurante`) y cada dirección (`ubicar_direccion`), que además revisa la cobertura.
+3. Con los lugares, arma los pedidos en el formato de `contratos.py` y llama a `calcular_ruta_reparto`.
+4. La tool devuelve el orden, los km, los minutos, el pago y las advertencias. Los nodos del recorrido se guardan en `rutas.ULTIMA_RUTA` y no se envían al modelo.
+5. `generar_mapa_ruta` dibuja esa ruta con las paradas numeradas.
+6. Si el repartidor lo pide, `registrar_ruta` guarda la ruta, siempre que estén todos los datos obligatorios.
+
+**Formatos compartidos:** `Lugar`, `Pedido` y `ResultadoRuta`, definidos en `rapiandes/contratos.py` junto con las constantes de la política (capacidad de la mochila, tiempos máximos y parroquias de cobertura).
+
+**Estructura del repositorio:**
+
+| Carpeta o archivo | Contenido |
+|---|---|
+| `rapiandes/` | Un módulo por agente y el orquestador |
+| `datos/` | Paquete del equipo: fichas, grafo, normativa e imagen de la comanda (no se modifica) |
+| `cache/geocode.json` | Direcciones ya resueltas, para que la demo funcione sin internet |
+| `experimentos/` | Un notebook por requisito de clase: tokens, costo, top_k, fallo semántico y comparación de rutas |
+| `demo.ipynb` | Escenario completo y casos de control |
+| `salidas/` | Mapas y registros generados (no se sube) |
+
 ## Agente de Rutas — `calcular_ruta_reparto` (P1)
 
 Calcula el mejor orden para recoger y entregar los pedidos de un repartidor, respetando las reglas de la política de RapiAndes. **La ruta siempre la calcula esta tool**: el LLM nunca inventa distancias, tiempos ni pagos.
@@ -257,7 +352,6 @@ Con temperatura 0 las cinco respuestas fueron idénticas; con 1 cambiaron la red
 - **Una conversación como esta cuesta unos 1,5 centavos.** A esa tarifa, 1.000 conversaciones costarían unos USD 14,75. Con la clave gratuita de Google AI Studio no se cobra, pero tiene límites de uso.
 - **El costo crece con cada turno** porque el historial se reenvía completo en cada llamada: las tres preguntas cortas de control suman el 58 % del costo total, aunque casi no generan salida.
 
-
 ## Agente de Normativa, Lectura Multimodal y Registro (P3)
 
 P3 implementa tres capacidades del asistente RapiAndes: consulta de normativa mediante RAG con Chroma, extracción de datos de comandas mediante Gemini Vision y registro de rutas en archivos TXT.
@@ -393,3 +487,23 @@ El caso E08 fue marcado por una referencia a la sección 10 de la normativa. La 
 Resultados guardados en:
 
 `tests/p3/resultados_llm_judge.json`
+
+## Decisiones de diseño y limitaciones generales
+
+**Decisiones del equipo**
+
+- **El modelo no calcula:** la ruta, las distancias, los tiempos y el pago los calcula siempre la tool de rutas; la normativa solo se responde con `consultar_normativa`; las coordenadas salen de las fichas, del geocodificador o de la caché. El prompt lo exige y las tools devuelven un texto que dice qué falta, nunca una excepción.
+- **Datos faltantes del escenario:** el tipo de comida se deduce (pizza y plato caliente: caliente; ceviche: fría; helado: helada) y la preparación se asume en 0 minutos si no se indica. El asistente avisa de estos supuestos en su respuesta.
+- **Nodos fuera del LLM:** la lista de nodos de la ruta (unos 140 identificadores) no se envía al modelo, porque son tokens sin utilidad. Se guardan en `rutas.ULTIMA_RUTA` y el mapa los lee desde ahí.
+- **Una sola fuente de reglas:** velocidad de planificación de 22 km/h (15 km/h de 17:00 a 19:30), 3 minutos por parada y pago según la política. Las constantes viven en `contratos.py`.
+- **Cobertura:** para restaurantes se usa la parroquia de la ficha; para direcciones, la distancia al grafo de calles (300 m). El paquete no trae polígonos de parroquias.
+
+**Limitaciones**
+
+- **Sin tráfico real:** la velocidad es de planificación, constante por franja horaria.
+- **Cobertura por distancia, no por polígono:** una dirección puede estar dentro de una parroquia cubierta y aun así quedar lejos del grafo.
+- **Fuerza bruta:** la solución exacta es viable con los pedidos del enunciado, pero con más de unos 7 pedidos habría que usar la heurística.
+- **Historial completo en cada llamada:** el costo de una conversación crece con cada turno.
+- **Dependencia de internet y de la API:** el modelo, los embeddings y el fondo del mapa requieren conexión. Con la clave gratuita hay límites de uso.
+- **Una sola sesión de Phoenix:** usa puertos fijos; si ya hay otra sesión abierta, el sistema sigue funcionando pero sin trazas.
+- **Reglas del manual no modeladas:** la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, y la separación de comidas calientes y postres helados en la mochila.
