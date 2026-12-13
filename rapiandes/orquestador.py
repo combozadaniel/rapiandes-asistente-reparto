@@ -13,7 +13,9 @@ from rapiandes.config import SALIDAS, llm
 from rapiandes.rutas import calcular_ruta_reparto
 from rapiandes.geocodificacion import ubicar_direccion
 from rapiandes.lugares import buscar_restaurante_reparto as buscar_restaurante
-from rapiandes.tools_prueba import consultar_normativa, leer_comanda, registrar_ruta
+from rapiandes.multimodal import leer_comanda
+from rapiandes.normativa import consultar_normativa
+from rapiandes.registro import registrar_ruta
 
 buscar_restaurante.name = "buscar_restaurante"
 
@@ -69,7 +71,9 @@ Responde en espanol, claro y breve.
 - Si falta un dato para calcular la ruta (vehiculo, hora de inicio, punto de partida, direccion), pidelo. Nunca lo inventes.
 - El nombre del repartidor solo se pide cuando va a registrar la ruta con registrar_ruta, nunca antes de calcularla.
 - Si buscar_restaurante devuelve 'ambiguo', muestra las opciones y pregunta cual es antes de seguir.
-- Si ubicar_direccion devuelve en_cobertura en false, informa el motivo y que ese pedido no se puede atender. No lo incluyas en la ruta.
+- leer_comanda solo extrae los datos de la imagen. El restaurante se ubica con buscar_restaurante y la direccion con ubicar_direccion. A ubicar_direccion pasale solo las calles (por ejemplo "Av. Amazonas y Av. Colon"), sin edificio, piso, referencia ni telefono.
+- Para leer_comanda, usa solo la ruta de imagen que el repartidor te de de forma explicita. Si pide leer la comanda sin indicar ningun archivo, llama a leer_comanda SIN pasar ruta_imagen (la tool usa su comanda de prueba por defecto). Nunca inventes una ruta.
+- Apenas el repartidor mencione un lugar de entrega (direccion, interseccion o zona como un barrio), llama a ubicar_direccion de inmediato, aunque falten otros datos. Si esta fuera de cobertura, dilo antes de pedir mas informacion.
 - Deduce el tipo cuando no se dice: pizza y platos calientes = caliente; ceviche = fria; helado o postre helado = helada.
 - Si no se indica el tiempo de preparacion, usa preparacion_min = 0 y avisalo.
 - Para calcular_ruta_reparto copia los Lugar exactamente como los devolvieron las tools de lugares.
