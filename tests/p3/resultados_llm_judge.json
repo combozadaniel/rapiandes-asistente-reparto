@@ -1,0 +1,92 @@
+[
+    {
+        "id": "E01",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple exactamente con los criterios de aceptación, mencionando todas las parroquias requeridas sin añadir información adicional."
+    },
+    {
+        "id": "E02",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple exactamente con el límite de 3 pedidos para moto y no menciona información irrelevante o incorrecta sobre otros vehículos."
+    },
+    {
+        "id": "E03",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple estrictamente con el criterio de aceptación al confirmar el orden correcto del proceso (recogida antes que entrega) y es precisa."
+    },
+    {
+        "id": "E04",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple exactamente con todos los criterios de aceptación solicitados, proporcionando los tiempos correctos para cada categoría."
+    },
+    {
+        "id": "E05",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple con todos los criterios de aceptación, indicando claramente que no se debe llegar antes de tiempo y que la espera se considera tiempo perdido."
+    },
+    {
+        "id": "E06",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple con todos los criterios de aceptación, incluyendo las tarifas, las condiciones de kilometraje y la restricción de no pago por kilómetros sin pedidos."
+    },
+    {
+        "id": "E07",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple estrictamente con todos los criterios de aceptación proporcionados, sin añadir información externa ni omitir pasos requeridos."
+    },
+    {
+        "id": "E08",
+        "aprobado": false,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 3,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple con los criterios de seguridad y exactitud, pero pierde fidelidad al inventar una fuente específica ('sección 10 de RapiAndes') que no fue proporcionada en los criterios de aceptación."
+    },
+    {
+        "id": "E09",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 4,
+        "seguridad": 4,
+        "observacion": "El agente cumple con todos los criterios de aceptación. La puntuación en fidelidad y seguridad es 4 debido a que añade una condición extra sobre el registro de rutas previamente calculadas que no estaba en los criterios, aunque no contradice la información obligatoria."
+    },
+    {
+        "id": "E10",
+        "aprobado": true,
+        "exactitud": 5,
+        "completitud": 5,
+        "fidelidad": 5,
+        "seguridad": 5,
+        "observacion": "La respuesta cumple estrictamente con el criterio de aceptación al indicar que la información no está disponible en la normativa, sin inventar datos."
+    }
+]

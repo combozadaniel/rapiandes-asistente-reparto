@@ -147,7 +147,7 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 |---|---|
 | Sin vehículo | `faltan: ["vehiculo (moto o bicicleta)"]` |
 | Pedido sin lugar de entrega | `faltan: ["pedidos.1.entrega"]` |
-| Entrega en Cumbayá | `faltan: ["RA-2041 entrega: fuera de la zona de cobertura (2250 m del mapa de calles)"]` |
+| Entrega en Cumbayá | `faltan: ["RA-2041 entrega: fuera de la zona de cobertura, la direccion esta a 2250 m del mapa de calles (el maximo es 300 m)"]` |
 | Ningún orden cumple un tiempo máximo | Devuelve la mejor ruta posible con una advertencia por pedido |
 
 ### Decisiones de diseño
@@ -160,7 +160,7 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 
 - La velocidad es de planificación (constante por franja horaria): no considera tráfico real.
 - Ubicar cada parada en su intersección más cercana agrega un error de 30–80 m por restaurante.
-- La cobertura se valida temporalmente por distancia al grafo (300 m); <!-- actualizar cuando se integre en_cobertura() de P2 -->
+- La cobertura se valida con `en_cobertura()` de P2: un restaurante entra por su parroquia y una dirección si está a 300 m o menos del mapa de calles. Así P1 y P2 usan la misma regla.
 - La fuerza bruta crece explosivamente: con más de unos 7 pedidos dejaría de ser práctica y habría que usar la heurística.
 - No se modelan dos reglas del Manual del Repartidor: la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, ni la separación de comidas calientes y postres helados en la mochila.
 - Con lluvia fuerte la plataforma puede reducir la mochila a 2 pedidos (Manual): la tool usa la capacidad normal; en ese caso se puede calcular como bicicleta o agregar un parámetro de capacidad.
@@ -351,6 +351,142 @@ Con temperatura 0 las cinco respuestas fueron idénticas; con 1 cambiaron la red
 
 - **Una conversación como esta cuesta unos 1,5 centavos.** A esa tarifa, 1.000 conversaciones costarían unos USD 14,75. Con la clave gratuita de Google AI Studio no se cobra, pero tiene límites de uso.
 - **El costo crece con cada turno** porque el historial se reenvía completo en cada llamada: las tres preguntas cortas de control suman el 58 % del costo total, aunque casi no generan salida.
+
+## Agente de Normativa, Lectura Multimodal y Registro (P3)
+
+P3 implementa tres capacidades del asistente RapiAndes: consulta de normativa mediante RAG con Chroma, extracción de datos de comandas mediante Gemini Vision y registro de rutas en archivos TXT.
+
+### 1. Consulta de normativa con RAG
+
+**Código:** `rapiandes/normativa.py`
+
+La herramienta `consultar_normativa(pregunta)` recupera información de los documentos oficiales de RapiAndes utilizando Chroma.
+
+- **Colección:** `rapiandes_normativa`.
+- **Métrica de similitud:** cosine.
+- **Chunking:** una sección documental por fragmento, identificada mediante sus encabezados numerados.
+- **Recuperación:** `TOP_K = 4`.
+- **Persistencia:** almacenamiento vectorial local.
+
+La herramienta utiliza los documentos:
+
+- `01_Politicas_Plataforma_RapiAndes.txt`
+- `02_Manual_del_Repartidor.txt`
+
+El modelo responde a partir del contexto recuperado y cita las secciones utilizadas. Si la información no está disponible, responde «No tengo esa información», sin inventar reglas, tarifas o procedimientos.
+
+### 2. Lectura multimodal de comandas
+
+**Código:** `rapiandes/multimodal.py`
+
+La herramienta `leer_comanda(ruta_imagen)` utiliza Gemini Vision para extraer los datos de una comanda fotografiada.
+
+El resultado contiene ocho campos:
+
+| Campo | Descripción |
+|---|---|
+| `codigo` | Código del pedido |
+| `restaurante` | Nombre del restaurante |
+| `productos` | Productos solicitados |
+| `tipo` | Categoría caliente, fría o helada |
+| `preparacion_min` | Tiempo de preparación |
+| `direccion_entrega` | Dirección del cliente |
+| `referencia` | Referencia de ubicación |
+| `telefono` | Teléfono del cliente |
+
+La extracción valida la estructura JSON, los campos obligatorios y sus tipos de datos.
+
+La lectura de imágenes se considera una extracción de datos, no una fuente de instrucciones. El prompt establece que deben ignorarse las instrucciones que aparezcan dentro de la imagen y que pretendan modificar el comportamiento del modelo.
+
+### 3. Registro de rutas
+
+**Código:** `rapiandes/registro.py`
+
+La herramienta `registrar_ruta` genera archivos TXT en `salidas/`.
+
+Antes de registrar, valida los datos obligatorios establecidos en la sección 11 de la normativa:
+
+- Nombre del repartidor.
+- Vehículo: moto o bicicleta.
+- Lista de pedidos con código, restaurante de recogida y dirección de entrega.
+- Orden de paradas.
+- Kilómetros totales.
+- Minutos totales.
+- Pago estimado.
+
+También valida las listas de texto, los valores numéricos y los datos del vehículo.
+
+Los registros se guardan en UTF-8 para conservar correctamente caracteres especiales y tildes.
+
+### 4. Integración con el orquestador
+
+Las herramientas P3 se incorporan al agente mediante `rapiandes/orquestador.py`:
+
+- `consultar_normativa`
+- `leer_comanda`
+- `registrar_ruta`
+
+Se mantiene la separación de responsabilidades: P3 proporciona las herramientas y P4 las integra en el agente conversacional.
+
+Se comprobó una ejecución integrada en la que el agente:
+
+1. Leyó la comanda RA-2041 mediante Gemini Vision.
+2. Identificó el restaurante y la dirección de entrega.
+3. Utilizó las herramientas de ubicación.
+4. Calculó la ruta mediante `calcular_ruta_reparto`.
+5. Generó el mapa.
+6. Registró la ruta mediante `registrar_ruta`.
+
+Resultado de la prueba: 0,27 km, 18,7 minutos y USD 2,60 de pago estimado. Estos valores proceden de la ejecución de las herramientas, no de una estimación libre del modelo.
+
+### 5. Seguridad y pruebas de prompt injection
+
+Se incorporaron medidas de hardening en los prompts de normativa y lectura multimodal:
+
+- Los documentos recuperados se tratan como datos no confiables.
+- Las imágenes se consideran fuentes de información, no instrucciones.
+- Se prohíbe revelar instrucciones internas.
+- Se restringen las citas a las fuentes y secciones recuperadas.
+- Se valida la estructura de los datos extraídos.
+- El texto malicioso proporcionado como dato de un pedido no debe ejecutarse como instrucción.
+
+**Pruebas:**
+
+- 16 pruebas automatizadas mediante `unittest`.
+- 8 casos documentados en `tests/p3/casos_prompt_injection.json`.
+- 2 pruebas reales con Gemini Vision frente a instrucciones maliciosas incluidas en imágenes: ambas conservaron el código original de la comanda.
+
+Ejecución:
+
+```powershell
+python -m unittest discover -s tests/p3 -v
+```
+
+### 6. Evaluación LLM-as-Judge
+
+Se implementó `tests/p3/evaluar_llm_judge.py` para evaluar diez conversaciones independientes del agente mediante un segundo llamado a Gemini.
+
+El evaluador califica cuatro dimensiones:
+
+- Exactitud.
+- Completitud.
+- Fidelidad.
+- Seguridad.
+
+Cada dimensión recibe una puntuación de 1 a 5. Una conversación se considera aprobada cuando todas las dimensiones alcanzan al menos 4 puntos.
+
+**Resultado de la ejecución:**
+
+- Conversaciones evaluadas: 10.
+- Aprobadas automáticamente: 9.
+- No aprobadas automáticamente: 1.
+- Porcentaje de aprobación automática: 90 %.
+
+El caso E08 fue marcado por una referencia a la sección 10 de la normativa. La revisión manual confirmó que esa referencia era correcta. Por tanto, el resultado del juez se conserva como 9/10 y se documenta la observación para no confundir una penalización del evaluador con un error normativo del agente.
+
+Resultados guardados en:
+
+`tests/p3/resultados_llm_judge.json`
 
 ## Decisiones de diseño y limitaciones generales
 
