@@ -52,7 +52,7 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 |---|---|
 | Sin vehículo | `faltan: ["vehiculo (moto o bicicleta)"]` |
 | Pedido sin lugar de entrega | `faltan: ["pedidos.1.entrega"]` |
-| Entrega en Cumbayá | `faltan: ["RA-2041 entrega: fuera de la zona de cobertura (2250 m del mapa de calles)"]` |
+| Entrega en Cumbayá | `faltan: ["RA-2041 entrega: fuera de la zona de cobertura, la direccion esta a 2250 m del mapa de calles (el maximo es 300 m)"]` |
 | Ningún orden cumple un tiempo máximo | Devuelve la mejor ruta posible con una advertencia por pedido |
 
 ### Decisiones de diseño
@@ -65,7 +65,7 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 
 - La velocidad es de planificación (constante por franja horaria): no considera tráfico real.
 - Ubicar cada parada en su intersección más cercana agrega un error de 30–80 m por restaurante.
-- La cobertura se valida temporalmente por distancia al grafo (300 m); <!-- actualizar cuando se integre en_cobertura() de P2 -->
+- La cobertura se valida con `en_cobertura()` de P2: un restaurante entra por su parroquia y una dirección si está a 300 m o menos del mapa de calles. Así P1 y P2 usan la misma regla.
 - La fuerza bruta crece explosivamente: con más de unos 7 pedidos dejaría de ser práctica y habría que usar la heurística.
 - No se modelan dos reglas del Manual del Repartidor: la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, ni la separación de comidas calientes y postres helados en la mochila.
 - Con lluvia fuerte la plataforma puede reducir la mochila a 2 pedidos (Manual): la tool usa la capacidad normal; en ese caso se puede calcular como bicicleta o agregar un parámetro de capacidad.
