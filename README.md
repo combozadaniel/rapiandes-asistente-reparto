@@ -70,11 +70,11 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 - No se modelan dos reglas del Manual del Repartidor: la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, ni la separación de comidas calientes y postres helados en la mochila.
 - Con lluvia fuerte la plataforma puede reducir la mochila a 2 pedidos (Manual): la tool usa la capacidad normal; en ese caso se puede calcular como bicicleta o agregar un parámetro de capacidad.
 
-## Agente de Lugares y Direcciones — `buscar_restaurante_reparto` y `ubicar_direccion` (P2)
+## Agente de Lugares y Direcciones - `buscar_restaurante` y `ubicar_direccion` (P2)
 
 Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección) en un `Lugar` con coordenadas del mapa. **El LLM nunca inventa coordenadas**: o salen de una ficha, del geocodificador o de la caché.
 
-- **Tools para el orquestador:** `buscar_restaurante_reparto(texto)` y `ubicar_direccion(direccion)` (las dos devuelven texto JSON, nunca lanzan excepción).
+- **Tools para el orquestador:** `buscar_restaurante` y `ubicar_direccion` (las dos devuelven texto JSON, nunca lanzan excepción). En Python la primera se importa como `buscar_restaurante_reparto`, para no chocar con la función `buscar_restaurante`.
 - **Funciones del módulo:** `buscar_restaurante(texto, top_k=3)` y `geocodificar(direccion)` + `en_cobertura(lugar)`, usadas por las tools y por los notebooks.
 - **Código:** `rapiandes/lugares.py` y `rapiandes/geocodificacion.py` · pruebas: `python -m rapiandes.lugares` y `python -m rapiandes.geocodificacion`
 
@@ -83,6 +83,12 @@ Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección
 1. **Chunking: una ficha = un chunk.** Las 120 fichas del paquete vienen separadas por `---`; la cabecera del archivo se descarta. Se respeta la estructura del documento, igual que en el taller de RAG con un artículo por chunk: cortar por tamaño partiría una ficha por la mitad y mezclaría dos restaurantes en un mismo vector. Ver `rapiandes/lugares.leer_fichas()`.
 2. **Qué se embebe y qué va en metadata.** El texto que se vectoriza es nombre, tipo, categoría, parroquia y dirección. `LATITUD`, `LONGITUD`, `ID`, `Parroquia` y `direccion` van en la **metadata**, no en el texto (las coordenadas no aportan significado y ensucian el embedding).
 3. **Colección `lugares`** en Chroma, persistida en `.chroma/`, con `collection_metadata={"hnsw:space": "cosine"}`. La primera vez se indexan las 120 fichas de a 10, con una pausa de medio segundo para no pasar el límite del nivel gratuito de la API; las siguientes corridas solo abren la colección.
+
+### Chroma con búsquedas en paralelo
+
+El cliente se crea **una sola vez** (`lugares.cliente_chroma()`) y el vectorstore también, con un candado (`threading.RLock`). Si cada llamada construye su propio `Chroma(persist_directory=...)`, chromadb abre varios clientes sobre la misma carpeta y, cuando el orquestador lanza varias búsquedas a la vez, falla con `Could not connect to tenant default_tenant`.
+
+Si otro módulo usa `.chroma/`, tiene que pasar el mismo cliente (`Chroma(client=lugares.cliente_chroma(), ...)`) o mover el helper a `config.py`. Probado con 10 búsquedas en 8 hilos: un solo cliente, un solo vectorstore, sin errores.
 
 ### Normalización y desambiguación
 
@@ -152,3 +158,101 @@ Las dos tools devuelven texto, nunca excepciones:
 - `en_cobertura(lugar)` devuelve `(bool, motivo)`. Hoy `rutas.py` valida con su propio `MAX_METROS_AL_GRAFO = 300`; cuando P1 la integre, puede reemplazar esa validación por esta función sin cambiar el contrato `Lugar`.
 - Los `Lugar` de fichas llevan `parroquia`; los de dirección la llevan en `None` y `fuente: "geocode"` o `"interseccion"`.
 - Las opciones de una búsqueda ambigua llevan un campo extra `direccion` (fuera del contrato `Lugar`) solo para que el asistente pueda preguntar cuál. `rutas.py` no lo usa.
+
+## Orquestador, mapa y observabilidad (P4)
+
+El orquestador es el único punto de entrada: recibe el mensaje del repartidor, decide qué tool usar, y arma la respuesta final. Los cálculos y las búsquedas no los hace el modelo, sino las tools de cada agente.
+
+- **Código:** `rapiandes/orquestador.py`, `rapiandes/mapa.py`, `rapiandes/observabilidad.py` y `rapiandes/config.py` · chat por consola: `python -m rapiandes.orquestador` · demo completa: `demo.ipynb`
+- **Modelo:** `gemini-3.1-flash-lite` con `temperature=0` y embeddings `gemini-embedding-2-preview`, creados una sola vez en `config.py`.
+
+### Cómo funciona
+
+1. **Agente con memoria.** `create_agent` (LangChain 1.x) con `InMemorySaver`. Cada conversación usa un `thread_id`, así el asistente recuerda lo dicho en los turnos anteriores y puede pedir los datos que faltan.
+2. **Tools del orquestador:**
+
+| Tool | Qué hace | Dueño |
+|---|---|---|
+| `buscar_restaurante` | Ubica un restaurante en las fichas | P2 |
+| `ubicar_direccion` | Convierte una dirección o intersección en un punto, con control de cobertura | P2 |
+| `calcular_ruta_reparto` | Orden de paradas, km, minutos, pago y advertencias | P1 |
+| `generar_mapa_ruta` | Dibuja la última ruta calculada en un HTML | P4 |
+| `consultar_normativa` | Responde sobre las reglas, citando documento y sección | P3 |
+| `leer_comanda` | Extrae los datos de la imagen de una comanda | P3 |
+| `registrar_ruta` | Registra la ruta validando los datos obligatorios | P3 |
+
+3. **System prompt estructurado** en cinco bloques: **rol** (asistente de reparto de RapiAndes), **tarea** (convertir el mensaje en pedidos, ubicar lugares, calcular la ruta, responder reglas, registrar), **formato de la respuesta** (orden numerado, km, minutos, pago, minuto de cada entrega, advertencias y supuestos), **restricciones** y **ejemplo**.
+4. **Restricciones clave del prompt:**
+   - La ruta siempre la calcula la tool; el modelo nunca inventa distancias, tiempos ni pagos.
+   - Las reglas salen solo de `consultar_normativa`; si la tool no tiene la información, el asistente lo dice sin inventar.
+   - Si falta un dato para calcular la ruta (vehículo, hora, punto de partida, dirección), se pide. El nombre del repartidor se pide solo al registrar.
+   - Si la búsqueda de un restaurante es ambigua, se muestran las opciones y se pregunta cuál.
+   - Si una dirección está fuera de cobertura, se informa y no se incluye en la ruta.
+5. **Few Shot.** Dos ejemplos de mensaje a `Pedido` en JSON, con el tipo deducido (hamburguesa: caliente; helado: helada) y `preparacion_min = 0` cuando no se indica; el asistente avisa de estos supuestos. Los ejemplos usan **marcadores** (`<Lugar que devuelve buscar_restaurante>`) y no coordenadas reales del escenario, para que el modelo no reutilice datos de memoria en vez de llamar a las tools.
+6. **Mapa** (`mapa.py`). Lee `rutas.ULTIMA_RUTA` (los nodos no se envían al modelo) y dibuja con `folium` la ruta como una línea y las paradas numeradas: 0 verde para el inicio, azules para las recogidas y rojas para las entregas. Se guarda en `salidas/mapa_ruta.html`. El fondo es de Esri, porque los servidores de OpenStreetMap y CARTO bloquean el HTML abierto como archivo local.
+7. **Observabilidad** (`observabilidad.py`). Phoenix se inicia antes de importar LangChain, para que capture las trazas (proyecto `rapiandes`, panel en `http://localhost:6006`). Está dentro de un `try`: si falla, el sistema sigue funcionando sin trazas.
+
+### Tokens y ventana de contexto (Clase 1)
+
+Medimos cuántos tokens tendrían los datos del proyecto si se enviaran completos al modelo (`experimentos/tokens.ipynb`). La ventana de contexto de `gemini-3.1-flash-lite` es de aproximadamente 1 millón de tokens.
+
+| Fuente | Tokens | % de la ventana |
+|---|---|---|
+| 120 fichas de restaurantes | 12.625 | 1,3 % |
+| Normativa (2 documentos) | 1.269 | 0,1 % |
+| Grafo de calles (proyectado) | 2.907.694 | 290,8 % |
+| **Conversación real del escenario (4 llamadas al modelo)** | **16.695** | **1,7 %** |
+
+- **El grafo no cabe:** pesa casi 3 veces la ventana de contexto.
+- **Las fichas y la normativa sí caben, pero no conviene enviarlas.** Un texto fijo en el prompt se reenvía en cada llamada al modelo: con 4 llamadas, las fichas habrían costado 50.500 tokens, 3,0 veces más que lo que realmente se envía.
+- **Por eso usamos RAG y tools:** con Chroma solo llegan al modelo los fragmentos relevantes, y las distancias las calcula Dijkstra sobre el grafo, fuera del LLM.
+
+### Sistema de control
+
+| Caso | Respuesta del asistente |
+|---|---|
+| "Recoge en el Mc Donald's" | Muestra las 3 sucursales y pregunta cuál |
+| Entrega en Cumbayá | Informa que está fuera de cobertura |
+| "¿Cuánto cobra el restaurante por el envío?" | Dice que no tiene esa información en la normativa |
+| "Registra mi ruta" sin vehículo | Pide el dato que falta y no registra |
+
+### Limitaciones conocidas
+
+- **Chroma en paralelo:** cuando el agente busca varios restaurantes a la vez, la primera apertura de Chroma podía fallar. El orquestador hace una búsqueda de calentamiento al arrancar, y P2 además usa un solo cliente de Chroma con candado.
+- **Phoenix usa el puerto 6006:** si hay otra sesión abierta (por ejemplo otro notebook), no arranca y el sistema sigue sin trazas.
+- **El historial se reenvía completo en cada llamada,** por lo que el costo de una conversación crece con cada turno.
+- **El fondo del mapa depende de internet** (Esri); la línea y las paradas se dibujan igual sin conexión.
+
+### Temperatura, modelo y costo (Clase 2)
+
+Resultados de `experimentos/modelo_costo.ipynb`.
+
+**Por qué `temperature=0`.** Repetimos 5 veces el mismo mensaje con cada temperatura:
+
+| Temperatura | Respuestas distintas (de 5) |
+|---|---|
+| 0 | 1 |
+| 1 | 3 |
+
+Con temperatura 0 las cinco respuestas fueron idénticas; con 1 cambiaron la redacción. El asistente calcula rutas, cita normativa y registra datos, así que necesita respuestas repetibles y verificables, no creativas. Son solo 5 repeticiones de un mismo mensaje, por lo que muestra la tendencia y no prueba determinismo total.
+
+**Por qué `gemini-3.1-flash-lite`.** Lo fijan los lineamientos y es el más barato de la comparación. Precios por millón de tokens según la documentación de Google AI (diciembre de 2026): entrada USD 0,25 y salida USD 1,50 (la salida incluye los tokens de razonamiento). Soporta llamadas a tools y tiene un contexto de aproximadamente 1 millón de tokens. Un modelo más grande no aporta nada, porque los cálculos los hacen las tools.
+
+**Costo por conversación.** Una conversación de 4 turnos en un mismo hilo (escenario de 5 pedidos y tres preguntas de control), con los tokens medidos en `usage_metadata`:
+
+| Turno | Llamadas al modelo | Entrada | Salida | Costo USD |
+|---|---|---|---|---|
+| Escenario completo (5 pedidos) | 4 | 15.079 | 1.616 | 0,006194 |
+| Pregunta de normativa | 2 | 10.536 | 66 | 0,002733 |
+| Lugar ambiguo | 2 | 10.957 | 89 | 0,002873 |
+| Fuera de cobertura | 2 | 11.477 | 57 | 0,002955 |
+| **Total** | **10** | **48.049** | **1.828** | **0,014754** |
+
+| Modelo | Costo de la misma conversación | Veces el nuestro |
+|---|---|---|
+| gemini-3.1-flash-lite (el que usamos) | USD 0,014754 | 1,0x |
+| gemini-3.5-flash-lite | USD 0,018985 | 1,3x |
+| gemini-3-flash | USD 0,029509 | 2,0x |
+
+- **Una conversación como esta cuesta unos 1,5 centavos.** A esa tarifa, 1.000 conversaciones costarían unos USD 14,75. Con la clave gratuita de Google AI Studio no se cobra, pero tiene límites de uso.
+- **El costo crece con cada turno** porque el historial se reenvía completo en cada llamada: las tres preguntas cortas de control suman el 58 % del costo total, aunque casi no generan salida.
