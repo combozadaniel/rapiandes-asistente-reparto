@@ -70,11 +70,11 @@ La tool no falla ni inventa: si un dato falta o no es válido, responde qué fal
 - No se modelan dos reglas del Manual del Repartidor: la entrega a pie en Plaza Foch los viernes y sábados desde las 19:00, ni la separación de comidas calientes y postres helados en la mochila.
 - Con lluvia fuerte la plataforma puede reducir la mochila a 2 pedidos (Manual): la tool usa la capacidad normal; en ese caso se puede calcular como bicicleta o agregar un parámetro de capacidad.
 
-## Agente de Lugares y Direcciones — `buscar_restaurante_reparto` y `ubicar_direccion` (P2)
+## Agente de Lugares y Direcciones - `buscar_restaurante` y `ubicar_direccion` (P2)
 
 Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección) en un `Lugar` con coordenadas del mapa. **El LLM nunca inventa coordenadas**: o salen de una ficha, del geocodificador o de la caché.
 
-- **Tools para el orquestador:** `buscar_restaurante_reparto(texto)` y `ubicar_direccion(direccion)` (las dos devuelven texto JSON, nunca lanzan excepción).
+- **Tools para el orquestador:** `buscar_restaurante` y `ubicar_direccion` (las dos devuelven texto JSON, nunca lanzan excepción). En Python la primera se importa como `buscar_restaurante_reparto`, para no chocar con la función `buscar_restaurante`.
 - **Funciones del módulo:** `buscar_restaurante(texto, top_k=3)` y `geocodificar(direccion)` + `en_cobertura(lugar)`, usadas por las tools y por los notebooks.
 - **Código:** `rapiandes/lugares.py` y `rapiandes/geocodificacion.py` · pruebas: `python -m rapiandes.lugares` y `python -m rapiandes.geocodificacion`
 
@@ -83,6 +83,12 @@ Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección
 1. **Chunking: una ficha = un chunk.** Las 120 fichas del paquete vienen separadas por `---`; la cabecera del archivo se descarta. Se respeta la estructura del documento, igual que en el taller de RAG con un artículo por chunk: cortar por tamaño partiría una ficha por la mitad y mezclaría dos restaurantes en un mismo vector. Ver `rapiandes/lugares.leer_fichas()`.
 2. **Qué se embebe y qué va en metadata.** El texto que se vectoriza es nombre, tipo, categoría, parroquia y dirección. `LATITUD`, `LONGITUD`, `ID`, `Parroquia` y `direccion` van en la **metadata**, no en el texto (las coordenadas no aportan significado y ensucian el embedding).
 3. **Colección `lugares`** en Chroma, persistida en `.chroma/`, con `collection_metadata={"hnsw:space": "cosine"}`. La primera vez se indexan las 120 fichas de a 10, con una pausa de medio segundo para no pasar el límite del nivel gratuito de la API; las siguientes corridas solo abren la colección.
+
+### Chroma con búsquedas en paralelo
+
+El cliente se crea **una sola vez** (`lugares.cliente_chroma()`) y el vectorstore también, con un candado (`threading.RLock`). Si cada llamada construye su propio `Chroma(persist_directory=...)`, chromadb abre varios clientes sobre la misma carpeta y, cuando el orquestador lanza varias búsquedas a la vez, falla con `Could not connect to tenant default_tenant`.
+
+Si otro módulo usa `.chroma/`, tiene que pasar el mismo cliente (`Chroma(client=lugares.cliente_chroma(), ...)`) o mover el helper a `config.py`. Probado con 10 búsquedas en 8 hilos: un solo cliente, un solo vectorstore, sin errores.
 
 ### Normalización y desambiguación
 
