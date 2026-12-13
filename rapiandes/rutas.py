@@ -8,6 +8,7 @@ from rapiandes.contratos import Lugar, Pedido, ESCENARIO_ORIGEN, ESCENARIO_PEDID
 import osmnx as ox
 import networkx as nx
 from langchain.tools import tool
+from rapiandes.geocodificacion import en_cobertura
 import json
 
 # ================================================================
@@ -211,7 +212,7 @@ def mejor_orden_heuristica(pedidos: list[Pedido], distancias: list[list[float]],
 # ================================================================
 #       VALIDACION, TOOL Y ULTIMA_RUTA
 # ================================================================
-MAX_METROS_AL_GRAFO = 300   # temporal hasta tener en_cobertura() de P2
+
 ULTIMA_RUTA = {}            # nodos y paradas de la ultima ruta, para el mapa (P4). No va al LLM.
 
 
@@ -242,9 +243,9 @@ def validar_entrada(origen: Lugar, pedidos: list[Pedido], vehiculo: str, hora_in
         if lugar.get("lat") is None or lugar.get("lon") is None:
             faltan.append(f"{nombre}: coordenadas")
             continue
-        _, metros = nodo_cercano(lugar)
-        if metros > MAX_METROS_AL_GRAFO:
-            faltan.append(f"{nombre}: fuera de la zona de cobertura ({metros:.0f} m del mapa de calles)")
+        dentro, motivo = en_cobertura(lugar)
+        if not dentro:
+            faltan.append(f"{nombre}: fuera de la zona de cobertura, {motivo}")
     return faltan
 
 
