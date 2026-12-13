@@ -34,7 +34,7 @@ class Pedido(TypedDict):
     recogida: Lugar         # restaurante
     entrega: Lugar          # direccion del cliente
     tipo: TipoComida
-    preparacion_min: int    # 0 si no se indica (decision de la GUIA)
+    preparacion_min: int    # 0 si no se indica (decision en README)
 
 
 # ================================================================
