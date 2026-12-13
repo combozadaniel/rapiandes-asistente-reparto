@@ -17,6 +17,7 @@ Interfaz compatible con el orquestador P4:
 """
 
 import math
+import re
 from datetime import datetime
 
 from langchain.tools import tool
@@ -55,7 +56,55 @@ def _validar_lista_texto(
 
 
 # ---------------------------------------------------------
-# 2. Validación de datos de ruta
+# 2. Validación específica de pedidos
+# ---------------------------------------------------------
+
+def _validar_pedidos(
+    pedidos: list[str] | None,
+) -> tuple[list[str], list[str]]:
+    """
+    Comprueba que cada pedido incluya código, restaurante y dirección.
+
+    Formato esperado:
+    Código: RA-2041 | Restaurante: Nombre | Dirección: Dirección
+    """
+
+    pedidos_validados, errores = _validar_lista_texto(
+        pedidos,
+        "pedidos",
+    )
+
+    if errores:
+        return [], errores
+
+    campos_obligatorios = {
+        "código": r"c[oó]digo\s*:\s*([^|]+)",
+        "restaurante": r"restaurante\s*:\s*([^|]+)",
+        "dirección": r"direcci[oó]n\s*:\s*(.+)",
+    }
+
+    for indice, pedido in enumerate(pedidos_validados, start=1):
+        for nombre, patron in campos_obligatorios.items():
+            coincidencia = re.search(
+                patron,
+                pedido,
+                flags=re.IGNORECASE,
+            )
+
+            if not coincidencia or not coincidencia.group(1).strip():
+                errores.append(
+                    f"El pedido {indice} no contiene un "
+                    f"{nombre} válido."
+                )
+
+    if errores:
+        return [], errores
+
+    return pedidos_validados, []
+
+
+# ---------------------------------------------------------
+# 3. Validación de datos de ruta
 # ---------------------------------------------------------
 
 def validar_datos_ruta(
@@ -87,10 +136,7 @@ def validar_datos_ruta(
             "Vehículo inválido: debe ser moto o bicicleta"
         )
 
-    pedidos_validados, errores_pedidos = _validar_lista_texto(
-        pedidos,
-        "pedidos",
-    )
+    pedidos_validados, errores_pedidos = _validar_pedidos(pedidos)
     faltantes.extend(errores_pedidos)
 
     orden_validado, errores_orden = _validar_lista_texto(
@@ -130,7 +176,7 @@ def validar_datos_ruta(
 
 
 # ---------------------------------------------------------
-# 3. Generación del contenido del registro
+# 4. Generación del contenido del registro
 # ---------------------------------------------------------
 
 def _generar_contenido(datos: dict) -> str:
@@ -170,7 +216,7 @@ def _generar_contenido(datos: dict) -> str:
 
 
 # ---------------------------------------------------------
-# 4. Herramienta de registro compatible con P4
+# 5. Herramienta de registro compatible con P4
 # ---------------------------------------------------------
 
 @tool
@@ -189,7 +235,8 @@ def registrar_ruta(
     Requiere:
     - Nombre del repartidor.
     - Vehículo (moto o bicicleta).
-    - Lista de pedidos.
+    - Lista de pedidos. Cada elemento debe contener:
+      Código: <código> | Restaurante: <nombre> | Dirección: <dirección>
     - Orden de paradas.
     - Kilómetros totales.
     - Minutos totales.
@@ -235,7 +282,7 @@ def registrar_ruta(
 
 
 # ---------------------------------------------------------
-# 5. Pruebas independientes del módulo
+# 6. Pruebas independientes del módulo
 # ---------------------------------------------------------
 
 if __name__ == "__main__":
