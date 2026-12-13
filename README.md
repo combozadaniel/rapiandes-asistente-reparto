@@ -183,7 +183,7 @@ Convierte lo que escribe el repartidor (un nombre de restaurante, una dirección
 
 El cliente se crea **una sola vez** (`lugares.cliente_chroma()`) y el vectorstore también, con un candado (`threading.RLock`). Si cada llamada construye su propio `Chroma(persist_directory=...)`, chromadb abre varios clientes sobre la misma carpeta y, cuando el orquestador lanza varias búsquedas a la vez, falla con `Could not connect to tenant default_tenant`.
 
-Si otro módulo usa `.chroma/`, tiene que pasar el mismo cliente (`Chroma(client=lugares.cliente_chroma(), ...)`) o mover el helper a `config.py`. Probado con 10 búsquedas en 8 hilos: un solo cliente, un solo vectorstore, sin errores.
+Si otro módulo usa la misma carpeta `.chroma/`, lo más seguro es que pase el mismo cliente (`Chroma(client=lugares.cliente_chroma(), ...)`). Como el cliente usa los settings por defecto de chromadb, un `Chroma(persist_directory=...)` también coexiste, siempre que se cree **un** cliente por proceso. Probado con 10 búsquedas en 8 hilos: un solo cliente, un solo vectorstore, sin errores.
 
 ### Normalización y desambiguación
 

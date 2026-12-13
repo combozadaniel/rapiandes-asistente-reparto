@@ -9,7 +9,6 @@ import time
 import unicodedata
 
 import chromadb
-from chromadb.config import Settings
 from langchain.tools import tool
 from langchain_chroma import Chroma
 
@@ -90,16 +89,18 @@ _cerrojo = threading.RLock()   # RLock: coleccion() llama a cliente_chroma() y l
 
 
 def cliente_chroma():
-    """Devuelve el cliente de Chroma del proceso, creandolo la primera vez."""
+    """Devuelve el cliente de Chroma del proceso, creandolo la primera vez.
+
+    Usa los settings por defecto de chromadb a proposito: asi, si otro modulo abre
+    la misma carpeta con `Chroma(persist_directory=...)`, chromadb reutiliza el mismo
+    sistema y no falla con "already exists with different settings".
+    """
     global _cliente
     if _cliente is None:
         with _cerrojo:
             if _cliente is None:
                 CHROMA_DIR.mkdir(parents=True, exist_ok=True)
-                _cliente = chromadb.PersistentClient(
-                    path=str(CHROMA_DIR),
-                    settings=Settings(anonymized_telemetry=False),
-                )
+                _cliente = chromadb.PersistentClient(path=str(CHROMA_DIR))
     return _cliente
 
 
