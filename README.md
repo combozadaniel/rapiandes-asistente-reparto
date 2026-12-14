@@ -1,6 +1,9 @@
 # rapiandes-asistente-reparto
 Asistente de reparto con agentes LangChain + Gemini para RapiAndes (Proyecto Final Semillero IA 2026)
 
+## Video del proyecto
+https://1drv.ms/v/c/3f2967ee43bea09f/IQB-gTamVhp-TqBGKGQBzjgkAfbdkI-dM6nYhj_gvtNpMyk?e=tYxPx4
+
 ## Integrantes
 
 | Integrante | Rol | Módulos |
